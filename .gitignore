@@ -1,0 +1,32 @@
+# Build folders
+bin/
+obj/
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.user
+*.userprefs
+*.sln.iml
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# NuGet
+*.nupkg
+.nuget/
+
+# Build results
+*.dll
+*.exe
+*.pdb
+
+# macOS / OS files
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.bak
+*~
