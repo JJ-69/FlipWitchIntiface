@@ -8,6 +8,5 @@ dotnet build -c Release
 echo "Deploying to BepInEx..."
 cp bin/Release/net472/FlipWitchIntiface.dll ../BepInEx/plugins/
 cp bin/Release/net472/Buttplug.dll ../BepInEx/plugins/
-cp bin/Release/net472/Newtonsoft.Json.dll ../BepInEx/plugins/
 
 echo "Done! Run the game."

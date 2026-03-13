@@ -1,4 +1,5 @@
 using BepInEx;
+using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -51,11 +52,101 @@ public class ButtplugBehaviour : MonoBehaviour
     
     private bool isGameOver = false;
     private System.Collections.IEnumerator gameOverVibrateCoroutine;
+    
+    // Config values
+    private float vibrationIntensityLow;
+    private float vibrationIntensityMedium;
+    private float vibrationIntensityHigh;
+    private float vibrationIntensityGameOver;
+    private string buttplugWebsocketAddress;
+    private bool enableDamageDealt;
+    private bool enableDamageReceived;
+    private bool enableJumping;
+    private bool enableRolling;
+    private bool enableGameOver;
 
     private void Start()
     {
         instance = this;
+        LoadConfig();
         ConnectToButtplug();
+    }
+
+    private void LoadConfig()
+    {
+        ConfigFile configFile = new ConfigFile(BepInEx.Paths.ConfigPath + "/FlipWitchIntiface.cfg", true);
+        
+        vibrationIntensityLow = configFile.Bind(
+            "Intensity",
+            "LowIntensity",
+            0.3f,
+            "Vibration intensity for low impacts (0.0-1.0)"
+        ).Value;
+        
+        vibrationIntensityMedium = configFile.Bind(
+            "Intensity",
+            "MediumIntensity",
+            0.6f,
+            "Vibration intensity for medium impacts (0.0-1.0)"
+        ).Value;
+        
+        vibrationIntensityHigh = configFile.Bind(
+            "Intensity",
+            "HighIntensity",
+            1.0f,
+            "Vibration intensity for high impacts (0.0-1.0)"
+        ).Value;
+        
+        vibrationIntensityGameOver = configFile.Bind(
+            "Intensity",
+            "GameOverIntensity",
+            1.0f,
+            "Vibration intensity during game over (0.0-1.0)"
+        ).Value;
+        
+        buttplugWebsocketAddress = configFile.Bind(
+            "Connection",
+            "WebsocketAddress",
+            "ws://127.0.0.1:12345",
+            "Buttplug server websocket address"
+        ).Value;
+        
+        enableDamageDealt = configFile.Bind(
+            "Features",
+            "EnableDamageDealt",
+            true,
+            "Enable vibration when player deals damage"
+        ).Value;
+        
+        enableDamageReceived = configFile.Bind(
+            "Features",
+            "EnableDamageReceived",
+            true,
+            "Enable vibration when player takes damage"
+        ).Value;
+        
+        enableJumping = configFile.Bind(
+            "Features",
+            "EnableJumping",
+            true,
+            "Enable vibration when player jumps"
+        ).Value;
+        
+        enableRolling = configFile.Bind(
+            "Features",
+            "EnableRolling",
+            true,
+            "Enable vibration when player rolls"
+        ).Value;
+        
+        enableGameOver = configFile.Bind(
+            "Features",
+            "EnableGameOver",
+            true,
+            "Enable vibration during game over"
+        ).Value;
+        
+        Debug.Log("[Buttplug] Config loaded");
     }
 
     private async void ConnectToButtplug()
@@ -79,7 +170,7 @@ public class ButtplugBehaviour : MonoBehaviour
                 Debug.Log(string.Format("[Buttplug] Server error: {0}", args.Exception.Message));
             };
 
-            var connector = new ButtplugWebsocketConnector(new Uri("ws://127.0.0.1:12345"));
+            var connector = new ButtplugWebsocketConnector(new Uri(buttplugWebsocketAddress));
             await client.ConnectAsync(connector);
             isConnected = true;
             
@@ -140,11 +231,20 @@ public class ButtplugBehaviour : MonoBehaviour
         int maxHealth = SwitchDatabase.instance.getPlayerHealthCap();
 
         // Check if we took damage
-        if (currentHealth < lastHealth && lastHealth > 0)
+        if (currentHealth < lastHealth && lastHealth > 0 && enableDamageReceived)
         {
             int damageAmount = lastHealth - currentHealth;
             double intensity = Math.Min(1.0, damageAmount / 40.0);
             int duration = damageAmount * 10 * 2;
+            
+            // Use config-based intensity if damage is low/medium/high
+            if (damageAmount <= 10)
+                intensity = vibrationIntensityLow;
+            else if (damageAmount <= 20)
+                intensity = vibrationIntensityMedium;
+            else
+                intensity = vibrationIntensityHigh;
+            
             VibrateAllDevices(intensity, duration);
         }
         
@@ -183,16 +283,16 @@ public class ButtplugBehaviour : MonoBehaviour
     private System.Collections.IEnumerator GameOverVibrateLoop()
     {
         // Send periodic vibrations every 1.5 seconds during game over
-        while (isGameOver)
+        while (isGameOver && enableGameOver)
         {
-            VibrateAllDevices(1.0, 300);
+            VibrateAllDevices(vibrationIntensityGameOver, 300);
             yield return new WaitForSecondsRealtime(1.0f);
         }
     }
 
     public void OnPlayerAttack(PlayerAttackTypes attackType, float damageAmount)
     {
-        if (!isConnected || client == null || client.Devices.Length == 0)
+        if (!isConnected || client == null || client.Devices.Length == 0 || !enableDamageDealt)
             return;
         
         // Different vibrations for different attack types
@@ -200,50 +300,50 @@ public class ButtplugBehaviour : MonoBehaviour
         {
             case PlayerAttackTypes.MeleeWeak:
                 // Weak melee: short, light pulse
-                VibrateAllDevices(0.4, 80);
+                VibrateAllDevices(vibrationIntensityLow, 80);
                 break;
             case PlayerAttackTypes.MeleeStrong:
                 // Strong melee: longer, stronger pulse
-                VibrateAllDevices(0.6, 150);
+                VibrateAllDevices(vibrationIntensityHigh, 150);
                 break;
             case PlayerAttackTypes.Ranged:
                 // Ranged: quick pulse
-                VibrateAllDevices(0.3, 80);
+                VibrateAllDevices(vibrationIntensityMedium, 80);
                 break;
         }
     }
 
     public void OnPlayerJump(bool isDoubleJump)
     {
-        if (!isConnected || client == null || client.Devices.Length == 0)
+        if (!isConnected || client == null || client.Devices.Length == 0 || !enableJumping)
             return;
         
         if (isDoubleJump)
         {
             Debug.Log("[Buttplug] Double jump detected");
-            VibrateAllDevices(0.5, 200);
+            VibrateAllDevices(vibrationIntensityMedium, 200);
         }
         else
         {
             Debug.Log("[Buttplug] Single jump detected");
-            VibrateAllDevices(0.4, 120);
+            VibrateAllDevices(vibrationIntensityLow, 120);
         }
     }
 
     public void OnPlayerRoll(bool isLongRoll)
     {
-        if (!isConnected || client == null || client.Devices.Length == 0)
+        if (!isConnected || client == null || client.Devices.Length == 0 || !enableRolling)
             return;
         
         if (isLongRoll)
         {
             Debug.Log("[Buttplug] Long roll detected");
-            VibrateAllDevices(0.4, 200);
+            VibrateAllDevices(vibrationIntensityMedium, 200);
         }
         else
         {
             Debug.Log("[Buttplug] Short roll detected");
-            VibrateAllDevices(0.3, 150);
+            VibrateAllDevices(vibrationIntensityLow, 150);
         }
     }
 
